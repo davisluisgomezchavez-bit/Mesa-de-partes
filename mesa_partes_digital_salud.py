@@ -1,5 +1,7 @@
+
 import os
 import re
+import csv
 from datetime import datetime
 
 ARCHIVO = "solicitudes_salud.txt"
@@ -37,7 +39,6 @@ PUNTAJE_TIPO = {
 
 CAMPOS_ARCHIVO = 10
 
-
 def validar_texto(mensaje):
     """Solicita texto obligatorio y rechaza delimitadores o saltos de línea."""
     while True:
@@ -48,7 +49,6 @@ def validar_texto(mensaje):
             print("No uses el carácter | ni saltos de línea en este campo.")
         else:
             return texto
-
 
 def leer_opcion(mensaje, cantidad_opciones):
     """Lee un número de menú válido, repitiendo la solicitud si hay errores."""
@@ -61,7 +61,6 @@ def leer_opcion(mensaje, cantidad_opciones):
             print(f"Selecciona una opción del 1 al {cantidad_opciones}.")
         except ValueError:
             print("Entrada incorrecta: escribe un número entero.")
-
 
 def leer_afectados():
     """Acepta una cantidad opcional no negativa; vacío significa dato no informado."""
@@ -77,7 +76,6 @@ def leer_afectados():
                 return cantidad
         except ValueError:
             print("Ingresa un número entero no negativo o deja el campo vacío.")
-
 
 def generar_codigo():
     """Busca el mayor código existente en el archivo, incluso en líneas dañadas."""
@@ -97,7 +95,6 @@ def generar_codigo():
         return None
 
     return "SOL" + str(mayor + 1).zfill(4)
-
 
 def cargar_solicitudes():
     """Carga registros válidos; omite líneas dañadas y las informa sin detenerse."""
@@ -160,7 +157,6 @@ def cargar_solicitudes():
         print(f"Aviso: se omitieron {lineas_danadas} línea(s) dañada(s) del archivo.")
     return solicitudes
 
-
 def clasificar_prioridad(tipo, urgencia, afectados):
     """Devuelve (nivel, puntaje, explicación) usando reglas no clínicas."""
     if urgencia == "No determinada":
@@ -200,7 +196,6 @@ def clasificar_prioridad(tipo, urgencia, afectados):
     motivo = f"Puntaje {puntaje}: " + "; ".join(partes) + "."
     return prioridad, puntaje, motivo
 
-
 def guardar_solicitudes(solicitud):
     """Anexa un registro al TXT; no reescribe ni elimina líneas previas dañadas."""
     campos = [
@@ -228,7 +223,6 @@ def guardar_solicitudes(solicitud):
         print("No se pudo guardar la solicitud:", error)
         return False
 
-
 def mostrar_solicitud(solicitud):
     """Muestra los datos principales y la razón de clasificación."""
     afectados = (
@@ -246,7 +240,6 @@ def mostrar_solicitud(solicitud):
     print("Prioridad administrativa:", solicitud["prioridad"])
     print("Fecha de registro:", solicitud["fecha"])
     print("Criterio aplicado:", solicitud["motivo"])
-
 
 def registrar_solicitud(solicitudes):
     """Recoge, valida, clasifica y guarda una solicitud sanitaria."""
@@ -298,7 +291,6 @@ def registrar_solicitud(solicitudes):
     else:
         print("No se confirmó el registro porque el archivo no pudo guardarse.")
 
-
 def buscar_solicitud(solicitudes):
     """Busca por código sin distinguir mayúsculas y minúsculas."""
     print("\n--- BUSCAR SOLICITUD ---")
@@ -312,7 +304,6 @@ def buscar_solicitud(solicitudes):
             mostrar_solicitud(solicitud)
             return
     print("No se encontró una solicitud con ese código.")
-
 
 def listar_solicitudes_ordenadas(solicitudes):
     """Ordena por prioridad definida y, en empate, por fecha de registro ascendente."""
@@ -332,7 +323,6 @@ def listar_solicitudes_ordenadas(solicitudes):
         mostrar_solicitud(solicitud)
     print("Total de solicitudes:", len(ordenadas))
 
-
 def mostrar_estadisticas(solicitudes):
     """Muestra el total y un conteo simple por tipo y prioridad."""
     print("\n--- RESUMEN DE SOLICITUDES ---")
@@ -349,6 +339,190 @@ def mostrar_estadisticas(solicitudes):
         )
         print(f"- {prioridad}: {cantidad}")
 
+
+def exportar_csv():
+    """Exporta todas las solicitudes a un archivo CSV."""
+    solicitudes = cargar_solicitudes()
+
+    # Cargar los estados directamente desde el archivo
+    estados = {}
+
+    try:
+        with open("estados_solicitudes.txt", "r", encoding="utf-8") as archivo:
+            for linea in archivo:
+                partes = linea.strip().split("|", 1)
+                if len(partes) == 2:
+                    estados[partes[0]] = partes[1]
+
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        print("No se pudieron cargar los estados:", error)
+        return
+
+    nombre_archivo = "reporte_solicitudes_salud.csv"
+
+    encabezados = [
+        "Código",
+        "Tipo",
+        "Solicitante",
+        "Ubicación",
+        "Descripción",
+        "Personas afectadas",
+        "Urgencia",
+        "Prioridad",
+        "Fecha",
+        "Motivo",
+        "Estado"
+    ]
+
+    try:
+        with open(nombre_archivo, "w", newline="", encoding="utf-8-sig") as archivo:
+            escritor = csv.writer(archivo, delimiter=";")
+            escritor.writerow(encabezados)
+
+            for solicitud in solicitudes:
+                fila = [
+                    solicitud["codigo"],
+                    solicitud["tipo"],
+                    solicitud["solicitante"],
+                    solicitud["ubicacion"],
+                    solicitud["descripcion"],
+                    solicitud["afectados"] if solicitud["afectados"] is not None else "No informado",
+                    solicitud["urgencia"],
+                    solicitud["prioridad"],
+                    solicitud["fecha"],
+                    solicitud["motivo"],
+                    estados.get(str(solicitud["codigo"]), "Pendiente")
+                ]
+
+                escritor.writerow(fila)
+
+        print("\nReporte CSV generado correctamente.")
+        print("Archivo:", nombre_archivo)
+        print("Solicitudes exportadas:", len(solicitudes))
+
+    except OSError as error:
+        print("Error al generar el archivo CSV:", error)
+
+def exportar_excel():
+    """Exporta todas las solicitudes a un archivo Excel."""
+
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment
+        from openpyxl.utils import get_column_letter
+
+    except ImportError as error:
+        print("Error al importar openpyxl:", error)
+        print("Instala la librería con: python -m pip install openpyxl")
+        return
+
+    try:
+        solicitudes = cargar_solicitudes()
+
+        # Cargar los estados directamente desde el archivo
+        estados = {}
+        try:
+            with open("estados_solicitudes.txt", "r", encoding="utf-8") as archivo:
+                for linea in archivo:
+                    partes = linea.strip().split("|", 1)
+                    if len(partes) == 2:
+                        estados[partes[0]] = partes[1]
+
+        except FileNotFoundError:
+            pass
+
+        libro = Workbook()
+        hoja = libro.active
+        hoja.title = "Solicitudes"
+
+        encabezados = [
+            "Código",
+            "Tipo",
+            "Solicitante",
+            "Ubicación",
+            "Descripción",
+            "Personas afectadas",
+            "Urgencia",
+            "Prioridad",
+            "Fecha",
+            "Motivo",
+            "Estado"
+        ]
+
+        hoja.append(encabezados)
+
+        for solicitud in solicitudes:
+            fila = [
+                solicitud["codigo"],
+                solicitud["tipo"],
+                solicitud["solicitante"],
+                solicitud["ubicacion"],
+                solicitud["descripcion"],
+                solicitud["afectados"] if solicitud["afectados"] is not None else "No informado",
+                solicitud["urgencia"],
+                solicitud["prioridad"],
+                solicitud["fecha"],
+                solicitud["motivo"],
+                estados.get(str(solicitud["codigo"]), "Pendiente")
+            ]
+
+            hoja.append(fila)
+
+        # Formato de encabezados
+        for celda in hoja[1]:
+            celda.font = Font(bold=True, color="FFFFFF")
+            celda.fill = PatternFill("solid", fgColor="245A81")
+            celda.alignment = Alignment(
+                horizontal="center",
+                vertical="center",
+                wrap_text=True
+            )
+
+        # Ajustar ancho de columnas
+        for columna in hoja.columns:
+            letra = get_column_letter(columna[0].column)
+            ancho = max(len(str(celda.value or "")) for celda in columna)
+            hoja.column_dimensions[letra].width = min(max(ancho + 2, 14), 42)
+
+        hoja.freeze_panes = "A2"
+        hoja.auto_filter.ref = hoja.dimensions
+
+        nombre_archivo = "reporte_solicitudes_salud.xlsx"
+
+        libro.save(nombre_archivo)
+
+        print("\nReporte Excel generado correctamente.")
+        print("Archivo:", nombre_archivo)
+        print("Solicitudes exportadas:", len(solicitudes))
+
+    except (OSError, KeyError, TypeError) as error:
+        print("Error al generar el archivo Excel:", error)
+
+
+def menu_exportacion():
+    """Permite elegir el formato de exportación."""
+
+    while True:
+        print("\n--- EXPORTAR REPORTES ---")
+        print("1. Exportar a Excel")
+        print("2. Exportar a CSV")
+        print("3. Volver al menú principal")
+
+        opcion = input("Selecciona una opción (1-3): ").strip()
+
+        if opcion == "1":
+            exportar_excel()
+
+        elif opcion == "2":
+            exportar_csv()
+
+        elif opcion == "3":
+            break
+
+        else:
+            print("Opción incorrecta. Inténtalo nuevamente.")
 
 def menu_principal():
     """Carga datos y mantiene activo el menú hasta seleccionar Salir."""
@@ -367,8 +541,9 @@ def menu_principal():
         print("2. Buscar solicitud por código")
         print("3. Listar solicitudes ordenadas")
         print("4. Mostrar estadísticas")
-        print("5. Salir")
-        opcion = leer_opcion("Selecciona una opción (1-5): ", 5)
+        print("5. Exportar reportes a Excel o CSV")
+        print("6. Salir")
+        opcion = leer_opcion("Selecciona una opción (1-6): ", 6)
 
         if opcion == 1:
             registrar_solicitud(solicitudes)
@@ -379,9 +554,10 @@ def menu_principal():
         elif opcion == 4:
             mostrar_estadisticas(solicitudes)
         elif opcion == 5:
+            menu_exportacion()
+        elif opcion == 6:
             print("Programa finalizado. Los registros guardados permanecen en el archivo TXT.")
             break
-
 
 if __name__ == "__main__":
     menu_principal()
